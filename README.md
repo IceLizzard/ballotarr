@@ -36,7 +36,7 @@ You need Jellyfin, Seerr connected to Radarr, and a [Discord bot](#discord-bot).
 ```yaml
 services:
   ballotarr:
-    image: ghcr.io/icelizzard/ballotarr:v0.1.0
+    image: ghcr.io/icelizzard/ballotarr:v0.1.1
     restart: unless-stopped
     environment:
       TZ: Europe/London

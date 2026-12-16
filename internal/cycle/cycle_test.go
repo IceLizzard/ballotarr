@@ -30,6 +30,8 @@ type chat struct {
 	lose        string
 	arrived     bool
 	refuse      bool
+	size        int64
+	growth      int64 // added at every look, as during a copy
 	requests    []int
 }
 
@@ -88,7 +90,13 @@ func reload(t *testing.T, path string, ch *chat) *Cycle {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Cycle{Store: s, Chat: ch, Pick: pick, Library: ch, Requester: ch, PlayURL: "https://play.example/"}
+	return &Cycle{Store: s, Chat: ch, Pick: pick, Library: ch, Requester: ch, PlayURL: "https://play.example/",
+		wait: func(context.Context, time.Duration) error { return nil }}
+}
+
+func (c *chat) Size(context.Context, string) (int64, error) {
+	c.size += c.growth
+	return c.size + 1, c.lost("size")
 }
 
 func (c *chat) Find(_ context.Context, id int) (string, error) {
@@ -279,6 +287,27 @@ func TestLateFilmWarnsThenArrives(t *testing.T) {
 	step(at(25, 3))
 	step(at(25, 17))
 	if len(ch.sent) != 4 || !strings.Contains(ch.sent[3], "ready: **Film 2") || !strings.Contains(ch.sent[3], "https://play.example/web/#/details?id=item2") {
+		t.Errorf("sent %q", ch.sent)
+	}
+}
+
+func TestFilmStillCopyingIsNotReady(t *testing.T) {
+	ch := &chat{}
+	_, step := waiting(t, ch)
+	step(at(23, 20))
+	ch.arrived, ch.growth = true, 100
+	// Neither Thursday's warning nor Friday's message should go out mid-copy.
+	for _, now := range []time.Time{at(24, 20), at(25, 17)} {
+		if next := step(now); !next.Equal(now.Add(copyCheck)) {
+			t.Errorf("at %s: next look at %s", now, next)
+		}
+	}
+	if len(ch.sent) != 2 {
+		t.Fatalf("spoke too soon: %q", ch.sent)
+	}
+	ch.growth = 0
+	step(at(25, 17).Add(copyCheck))
+	if len(ch.sent) != 3 || !strings.Contains(ch.sent[2], "ready: **Film 2") {
 		t.Errorf("sent %q", ch.sent)
 	}
 }
