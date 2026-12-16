@@ -24,6 +24,9 @@ const (
 	shortestVote = 6 * time.Hour
 	// How often to look for a film that's downloading, or retry a request.
 	checkEvery = 15 * time.Minute
+	// Jellyfin lists a film as soon as copying starts. If its file hasn't
+	// grown over this long, the copy has finished.
+	settleTime = time.Minute
 )
 
 // Chat is the part of Discord the cycle uses.
@@ -38,6 +41,8 @@ type Chat interface {
 // Library says whether a film has arrived, as Jellyfin's ID or "".
 type Library interface {
 	Find(ctx context.Context, tmdb int) (string, error)
+	// Size is the file's current size, which grows while it's being copied.
+	Size(ctx context.Context, item string) (int64, error)
 }
 
 // Requester starts a download. Asking twice for one film must be harmless.
@@ -56,6 +61,8 @@ type Cycle struct {
 	Requester
 	// PlayURL is Jellyfin's address for viewers. Without it, messages have no link.
 	PlayURL string
+
+	wait func(context.Context, time.Duration) error // replaced in tests
 }
 
 // slotEmoji makes the poll options easy to tell apart.

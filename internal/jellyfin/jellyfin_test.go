@@ -9,6 +9,26 @@ import (
 	"testing"
 )
 
+func TestSize(t *testing.T) {
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.URL.String() != "/Videos/f1/stream?static=true" {
+			t.Errorf("sent %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Length", "8686841090")
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "k")
+	if n, err := c.Size(context.Background(), "f1"); err != nil || n != 8686841090 {
+		t.Errorf("size %d, err %v", n, err)
+	}
+	status = http.StatusNotFound
+	if _, err := c.Size(context.Background(), "f1"); err == nil {
+		t.Error("a missing file should be an error")
+	}
+}
+
 func TestSnapshotReadsEveryAccountAndPagesTheLog(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

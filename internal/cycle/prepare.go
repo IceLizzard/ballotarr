@@ -10,6 +10,9 @@ import (
 	"github.com/IceLizzard/ballotarr/internal/store"
 )
 
+// copyCheck is how often to look at a film that's being copied.
+const copyCheck = 2 * time.Minute
+
 // deadlines returns Thursday's check, film time on Friday, and the end of
 // Friday, after which there's no point saying anything.
 func deadlines(w *store.Week) (check, film, over time.Time) {
@@ -18,6 +21,34 @@ func deadlines(w *store.Week) (check, film, over time.Time) {
 		return time.Date(c.Year(), c.Month(), c.Day()+days, hour, 0, 0, 0, c.Location())
 	}
 	return at(1, 20), at(2, 17), at(3, 0)
+}
+
+// arrived returns the film's Jellyfin ID once its file is complete. copying
+// means Jellyfin lists it but the file is still growing.
+func (c *Cycle) arrived(ctx context.Context, tmdb int) (item string, copying bool, err error) {
+	item, err = c.Find(ctx, tmdb)
+	if err != nil || item == "" {
+		return "", false, err
+	}
+	before, err := c.Size(ctx, item)
+	if err != nil {
+		return "", false, err
+	}
+	wait := c.wait
+	if wait == nil {
+		wait = func(ctx context.Context, d time.Duration) error { return Sleep(ctx, time.Now().Add(d)) }
+	}
+	if err := wait(ctx, settleTime); err != nil {
+		return "", false, err
+	}
+	after, err := c.Size(ctx, item)
+	if err != nil {
+		return "", false, err
+	}
+	if before == 0 || after != before {
+		return "", true, nil
+	}
+	return item, false, nil
 }
 
 // prepare requests the winner, watches for it, and keeps people informed.
@@ -30,9 +61,13 @@ func (c *Cycle) prepare(ctx context.Context, w *store.Week, now time.Time) (time
 
 	// Look again on Friday even if it arrived earlier, in case it was deleted.
 	if w.Item == "" || !now.Before(film) {
-		item, err := c.Find(ctx, w.Winner)
+		item, copying, err := c.arrived(ctx, w.Winner)
 		if err != nil {
 			return time.Time{}, err
+		}
+		if copying {
+			// Nearly there, so hold any message until it's done.
+			return now.Add(copyCheck), nil
 		}
 		w.Item = item
 	}
@@ -114,7 +149,7 @@ func (c *Cycle) TestDownload(ctx context.Context, f store.Film) error {
 	}
 	log.Printf("requested %s", f.Title)
 	for {
-		item, err := c.Find(ctx, f.TMDB)
+		item, _, err := c.arrived(ctx, f.TMDB)
 		if err != nil {
 			log.Printf("couldn't check the library: %v", err)
 		}

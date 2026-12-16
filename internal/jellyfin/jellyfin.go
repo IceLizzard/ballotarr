@@ -1,5 +1,5 @@
 // Package jellyfin reads the film library and every account's plays.
-// It only ever sends GET requests.
+// It only ever sends GET and HEAD requests, so it can't change anything.
 package jellyfin
 
 import (
@@ -114,6 +114,26 @@ func (c *Client) Find(ctx context.Context, tmdb int) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// Size returns how big a film's file is right now, in bytes. Jellyfin's own
+// record is no use here, because it keeps the size from when it first looked.
+func (c *Client) Size(ctx context.Context, item string) (int64, error) {
+	path := "/Videos/" + url.PathEscape(item) + "/stream"
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, c.base+path+"?static=true", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", `MediaBrowser Token="`+c.key+`"`)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("jellyfin %s: %w", path, err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.ContentLength < 0 {
+		return 0, fmt.Errorf("jellyfin %s: %s with no file size", path, res.Status)
+	}
+	return res.ContentLength, nil
 }
 
 const logPage = 1000
