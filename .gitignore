@@ -1,0 +1,5 @@
+/bin/
+/.cache/
+.env*
+*.snapshot.json
+/preview.md
